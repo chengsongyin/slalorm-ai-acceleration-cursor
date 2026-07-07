@@ -1,0 +1,9 @@
+# CODEOWNERS sample for knowledge ingestion
+* @platform-team
+
+/agents/ @platform-team @senior-reviewers
+/integrations/github/ @platform-team
+/integrations/azure/ @platform-team @sre-team
+
+/payment-api/ @payments-team
+/checkout-service/ @payments-team

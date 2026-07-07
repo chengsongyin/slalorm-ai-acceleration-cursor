@@ -1,0 +1,27 @@
+# Per-repo Delivery AI configuration
+# Place at repository root as delivery-ai.yml
+
+version: 1
+
+agents:
+  review:
+    enabled: true
+    block_on_blockers: true
+    request_senior_on_high_risk: true
+  test:
+    enabled: true
+    min_changed_coverage: 0.0
+    block_regression: true
+    generate_tests: true
+  incident:
+    enabled: true
+
+integrations:
+  github:
+    check_name: delivery-ai/review
+  azure:
+    alert_webhook: https://delivery-ai.example.com/webhooks/azure/monitor
+
+policy:
+  low_loc_threshold: 50
+  medium_loc_threshold: 500

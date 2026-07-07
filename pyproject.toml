@@ -1,0 +1,74 @@
+[project]
+name = "delivery-ai"
+version = "0.1.0"
+description = "AI-powered software delivery acceleration platform"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "langchain>=0.3.0",
+    "langchain-ollama>=0.2.0",
+    "langchain-qdrant>=0.2.0",
+    "langchain-text-splitters>=0.3.0",
+    "langchain-community>=0.3.0",
+    "qdrant-client>=1.13.0",
+    "beautifulsoup4>=4.12.0",
+    "markdownify>=0.14.0",
+    "pypdf>=5.0.0",
+    "python-dotenv>=1.0.0",
+    "pyyaml>=6.0.0",
+    "httpx>=0.27.0",
+    "PyJWT[crypto]>=2.9.0",
+    "cryptography>=43.0.0",
+    "defusedxml>=0.7.1",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+]
+
+[project.scripts]
+delivery-ingest = "knowledge.ingest:main"
+delivery-agent = "delivery_core.orchestrator:main"
+delivery-route = "routing.router:main"
+delivery-pipeline = "mlops.pipeline:main"
+delivery-registry = "mlops.registry:main"
+delivery-monitor = "mlops.monitoring:main"
+delivery-api = "api.main:main"
+delivery-review = "agents.review.agent:main"
+delivery-test = "agents.test.agent:main"
+delivery-incident = "agents.incident.agent:main"
+
+[build-system]
+requires = ["setuptools>=75.0.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "delivery_core*",
+    "routing*",
+    "mlops*",
+    "knowledge*",
+    "agents*",
+    "integrations*",
+    "eval*",
+    "api*",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

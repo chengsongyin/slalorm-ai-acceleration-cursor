@@ -1,0 +1,74 @@
+name: Delivery AI Test Coverage
+
+on:
+  workflow_call:
+    inputs:
+      min_changed_coverage:
+        description: Minimum coverage rate on changed files (0.0-1.0)
+        type: string
+        default: "0.0"
+      block_regression:
+        description: Block merge if coverage regresses on changed files
+        type: boolean
+        default: true
+      generate_tests:
+        description: Generate scaffold tests for coverage gaps
+        type: boolean
+        default: true
+      delivery_ai_url:
+        description: Delivery AI platform API URL
+        type: string
+        default: "http://localhost:8080"
+    secrets:
+      DELIVERY_AI_TOKEN:
+        required: false
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies and run tests with coverage
+        run: |
+          pip install pytest pytest-cov
+          pytest --cov=. --cov-report=xml --cov-report=term -q || true
+
+      - name: Generate diff for changed files
+        run: |
+          git fetch origin ${{ github.base_ref }} --depth=1 || true
+          git diff origin/${{ github.base_ref }}...HEAD > diff.txt || echo "" > diff.txt
+
+      - name: Upload coverage to Delivery AI Test Agent
+        env:
+          DELIVERY_AI_URL: ${{ inputs.delivery_ai_url }}
+          MIN_RATE: ${{ inputs.min_changed_coverage }}
+        run: |
+          if [ -f coverage.xml ]; then
+            RESPONSE=$(curl -s -X POST "$DELIVERY_AI_URL/api/test/coverage" \
+              -F "coverage=@coverage.xml" \
+              -F "diff=<diff.txt" \
+              -F "min_rate=$MIN_RATE")
+            echo "$RESPONSE" | python -m json.tool
+            echo "$RESPONSE" > coverage_result.json
+            PASSED=$(echo "$RESPONSE" | python -c "import sys,json; print(json.load(sys.stdin)['coverage_diff']['passed'])")
+            if [ "$PASSED" != "True" ] && [ "${{ inputs.block_regression }}" = "true" ]; then
+              echo "Coverage policy failed"
+              exit 1
+            fi
+          else
+            echo "No coverage.xml found — skipping Delivery AI check"
+          fi
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-ai-coverage-result
+          path: coverage_result.json
+          if-no-files-found: ignore

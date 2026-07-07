@@ -1,0 +1,22 @@
+# Service ownership catalog
+# Maps cloud role names / service names to owning teams
+
+payment-api:
+  team: payments-team
+  contact: "@payments-oncall"
+  github: payments-team/payment-api
+
+checkout-service:
+  team: payments-team
+  contact: "@payments-oncall"
+  github: payments-team/checkout-service
+
+user-api:
+  team: identity-team
+  contact: "@identity-oncall"
+  github: identity-team/user-api
+
+platform-gateway:
+  team: platform-team
+  contact: "@platform-oncall"
+  github: platform-team/api-gateway

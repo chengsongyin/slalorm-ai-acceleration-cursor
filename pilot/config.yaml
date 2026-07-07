@@ -1,0 +1,33 @@
+pilot:
+  teams:
+    - name: Team Alpha — Payments
+      engineers: 15
+      repos:
+        - payments-team/payment-api
+        - payments-team/checkout-service
+      agents: [review, test, incident]
+      azure_services:
+        - payment-api
+        - checkout-service
+    - name: Team Beta — Identity
+      engineers: 15
+      repos:
+        - identity-team/user-api
+      agents: [review, test]
+      azure_services:
+        - user-api
+
+metrics:
+  review:
+    baseline_time_to_first_review_hours: 48
+    target_minutes_month_3: 30
+    target_minutes_month_6: 10
+    senior_hours_reduction_pct_month_6: 40
+  coverage:
+    baseline_changed_file_pct: 45
+    target_changed_file_pct_month_9: 80
+    accepted_generated_tests_pct_month_6: 60
+  incident:
+    baseline_mttr_hours: 2.5
+    target_mttr_minutes_month_6: 20
+    owner_routing_accuracy_pct: 80
