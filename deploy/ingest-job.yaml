@@ -1,0 +1,46 @@
+# Template for the delivery-ingest Container Apps Job.
+# Substitute placeholders then apply:
+#   az containerapp job create --name delivery-ingest-job --resource-group delivery-ai-rg --yaml ingest-job.yaml
+#
+# Prefer POST /api/admin/ingest from the deploy workflow (jobs cannot reach internal Qdrant ingress).
+
+properties:
+  environmentId: ENVIRONMENT_ID
+  configuration:
+    triggerType: Manual
+    manualTriggerConfig:
+      parallelism: 1
+      replicaCompletionCount: 1
+    replicaTimeout: 600
+    replicaRetryLimit: 1
+    registries:
+      - server: slalormdeliveryacr.azurecr.io
+        username: ACR_USERNAME
+        passwordSecretRef: acr-password
+    secrets:
+      - name: acr-password
+        value: ACR_PASSWORD
+  template:
+    containers:
+      - name: delivery-ingest
+        image: slalormdeliveryacr.azurecr.io/delivery-ai:latest
+        command:
+          - delivery-ingest
+        args:
+          - --data-dir
+          - data
+          - --recreate
+        env:
+          - name: QDRANT_URL
+            value: http://qdrant.internal.livelyocean-11f2aca0.eastasia.azurecontainerapps.io:80
+          - name: QDRANT_COLLECTION
+            value: delivery_knowledge
+          - name: CI_FAKE_EMBEDDINGS
+            value: "true"
+          - name: EMBEDDING_DIMENSION
+            value: "1024"
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+    parallelism: 1
+    replicaCompletionCount: 1

@@ -1,0 +1,109 @@
+name: Deploy to Azure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "api/**"
+      - "agents/**"
+      - "delivery_core/**"
+      - "integrations/**"
+      - "knowledge/**"
+      - "routing/**"
+      - "mlops/**"
+      - "eval/**"
+      - "data/**"
+      - "deploy/**"
+      - "pyproject.toml"
+      - ".github/workflows/deploy-azure.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-azure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZURE_RESOURCE_GROUP: delivery-ai-rg
+  AZURE_CONTAINER_APP: delivery-ai-api
+  ACR_NAME: slalormdeliveryacr
+  IMAGE_NAME: delivery-ai
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect data changes
+        id: changes
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            data:
+              - 'data/**'
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Log in to ACR
+        run: az acr login --name ${{ env.ACR_NAME }}
+
+      - name: Build and push image (linux/amd64)
+        run: |
+          IMAGE=${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          docker build --platform linux/amd64 \
+            -t "$IMAGE" \
+            -t ${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:latest \
+            -f deploy/Dockerfile .
+          docker push "$IMAGE"
+          docker push ${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:latest
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy to Container Apps
+        run: |
+          az containerapp update \
+            --name ${{ env.AZURE_CONTAINER_APP }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --image "$IMAGE"
+          # Pin digest so Container Apps pulls the new build even when :latest is reused
+          DIGEST=$(az acr repository show-manifests \
+            --name ${{ env.ACR_NAME }} \
+            --repository ${{ env.IMAGE_NAME }} \
+            --orderby time_desc --top 1 --query "[0].digest" -o tsv)
+          az containerapp update \
+            --name ${{ env.AZURE_CONTAINER_APP }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --image ${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}@${DIGEST}
+
+      - name: Smoke test
+        run: |
+          FQDN=$(az containerapp show \
+            --name ${{ env.AZURE_CONTAINER_APP }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS "https://${FQDN}/health" | grep -q '"status":"ok"'; then
+              echo "Health check passed: https://${FQDN}/health"
+              echo "API_URL=https://${FQDN}" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "Waiting for revision... ($i/10)"
+            sleep 15
+          done
+          echo "Health check failed"
+          exit 1
+
+      - name: Ingest knowledge into Qdrant
+        if: steps.changes.outputs.data == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -fsS -X POST "${API_URL}/api/admin/ingest" \
+            -H "Content-Type: application/json" \
+            -H "X-API-Key: ${{ secrets.API_SECRET_KEY }}" \
+            -d '{"recreate": true}'

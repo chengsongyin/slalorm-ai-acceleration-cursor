@@ -10,7 +10,8 @@ from typing import Any
 import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from agents.incident.agent import IncidentAgent
 from agents.test.agent import CoverageAgent
@@ -30,6 +31,7 @@ app = FastAPI(
 )
 
 _service_catalog: dict[str, dict[str, str]] = {}
+_STATIC_DIR = Path(__file__).parent / "static"
 
 
 def _load_service_catalog() -> dict[str, dict[str, str]]:
@@ -40,6 +42,20 @@ def _load_service_catalog() -> dict[str, dict[str, str]]:
     if catalog_path.exists():
         _service_catalog = yaml.safe_load(catalog_path.read_text()) or {}
     return _service_catalog
+
+
+@app.get("/")
+def root() -> RedirectResponse:
+    return RedirectResponse(url="/ui")
+
+
+@app.get("/ui")
+def ui_console() -> FileResponse:
+    return FileResponse(_STATIC_DIR / "index.html")
+
+
+if _STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
 
 @app.get("/health")
@@ -176,6 +192,44 @@ async def test_coverage(request: Request) -> JSONResponse:
     result = agent.analyze(tmp_path, diff_text=diff_text, min_rate=min_rate)
     tmp_path.unlink(missing_ok=True)
     return JSONResponse(result.to_dict())
+
+
+@app.post("/api/incident")
+async def incident_api(request: Request) -> JSONResponse:
+    """Triage an incident from a simplified agent payload (for local UI testing)."""
+    payload = await request.json()
+    agent = IncidentAgent(service_catalog=_load_service_catalog())
+    brief = agent.triage(payload)
+    return JSONResponse(
+        {
+            "brief": brief.to_dict(),
+            "markdown": brief.to_markdown(),
+        }
+    )
+
+
+@app.post("/api/admin/ingest")
+async def admin_ingest(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+) -> JSONResponse:
+    """Ingest bundled knowledge into Qdrant (used by deploy pipeline)."""
+    secret = os.getenv("API_SECRET_KEY", "")
+    if not secret or x_api_key != secret:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    from knowledge.ingest import ingest_directory
+
+    payload: dict[str, Any] = {}
+    if request.headers.get("content-type", "").startswith("application/json"):
+        body = await request.body()
+        if body:
+            payload = json.loads(body)
+
+    data_dir = Path(payload.get("data_dir", "data"))
+    recreate = bool(payload.get("recreate", False))
+    count = ingest_directory(data_dir, recreate=recreate)
+    return JSONResponse({"status": "ok", "chunks": count, "recreate": recreate})
 
 
 @app.post("/api/review")
